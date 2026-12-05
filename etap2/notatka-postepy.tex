@@ -1,0 +1,149 @@
+\documentclass[10pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[polish]{babel}
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{hyperref}
+
+\newcommand{\autorA}{Jakub Rudnik}
+\newcommand{\autorB}{Marcel Kowalczyk}
+\newcommand{\repo}{\url{https://github.com/Instytut-Softu-Niepowaznego/Conformal-Risk-Control}}
+\newcommand{\lh}{\hat\lambda}
+\newcommand{\Rn}{\hat R_n}
+\graphicspath{{../results/stage2/figures/}}
+\setlist{nosep,leftmargin=*}
+
+\title{Kontrola ryzyka pominięcia etykiet za pomocą Conformal Risk Control\\[0.3em]
+\large Etap 2: wstępne wyniki --- notatka z postępów}
+\author{\autorA \and \autorB}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Zakres prac i struktura repozytorium}
+
+Prototyp z Etapu 1 (\texttt{experiments/pilot.py}) przeniesiono do pakietu
+\texttt{src/crc} z modułami: \texttt{data} (generator i rozłączny podział
+3000 / 500 / 4500), \texttt{model} (\texttt{OneVsRestClassifier} z regresją
+logistyczną), \texttt{calibration} (strata FNR i wybór $\lh$) oraz
+\texttt{protocol} (zamrożone parametry, ziarna, zapis wyników). Zależności
+przypięto w \texttt{pyproject.toml} i \texttt{uv.lock} (Python~3.12,
+numpy~2.5.5, scikit-learn~1.9.1, matplotlib~3.11.2). Uruchomienie:
+\texttt{uv run pytest} (63~testy) oraz
+\texttt{uv run python experiments/run\_stage2.py} (ok.~5\,s na CPU).
+Wyniki zapisywane są w \texttt{results/stage2/} jako CSV i JSON
+wraz z wersjami pakietów i identyfikatorem commita.
+
+\section{Implementacja CRC i powiązanie z wzorem (4)}
+
+Zbiór predykcji to $C_\lambda(x)=\{k : 1-\hat p_k(x)\le\lambda\}$, a strata
+$L_i(\lambda)=1-|Y_i\cap C_\lambda(X_i)|/|Y_i|$. Wybór parametru odpowiada
+wzorowi
+\[
+  \lh=\inf\Bigl\{\lambda:\ \tfrac{n}{n+1}\Rn(\lambda)+\tfrac{B}{n+1}\le\alpha\Bigr\},
+  \qquad \alpha=0{,}1,\ B=1 .
+\]
+\begin{center}
+\small
+\begin{tabular}{ll}
+\toprule
+Element wzoru & Kod w \texttt{src/crc/calibration.py}\\
+\midrule
+$L_i(\lambda)$ & \texttt{fnr\_loss(probs, labels, lam)}\\
+$\Rn(\lambda)$ w punktach skoku & \texttt{empirical\_risk\_curve(probs, labels)}\\
+$\frac{n}{n+1}\Rn+\frac{B}{n+1}$ & \texttt{crc\_objective(risk, n, b)}\\
+$\inf\{\lambda : \ldots\le\alpha\}$, w razie braku $\lambda=1$ & \texttt{crc\_lambda(probs, labels, alpha, b)}\\
+\bottomrule
+\end{tabular}
+\end{center}
+Krzywa $\Rn$ jest schodkowa, nierosnąca i prawostronnie ciągła; zmienia się
+tylko w punktach $1-\hat p_{ik}$ dla prawdziwych etykiet, gdzie spada
+o $1/(n|Y_i|)$. Dlatego $\lh$ wyznaczono przez sortowanie tych punktów i sumę
+skumulowaną, w czasie $O(nK\log nK)$ zamiast $O((nK)^2)$ w prototypie. Wynik
+porównano w testach z wersją wprost ze wzoru (4). Usunięto też błąd
+numeryczny prototypu: warunek \texttt{p >= 1 - lam} dla
+$\lambda=1-p$ dawał np.\ $1-(1-0{,}3)=0{,}30000000000000004>0{,}3$, więc
+etykieta wypadała ze zbioru dokładnie w punkcie skoku. Obecnie porównuje się
+$1-p\le\lambda$, z kandydatami liczonymi tym samym wyrażeniem. Testy
+sprawdzają m.in.\ przykład $Y=\{A,B\}$ z treści tematu, przykład ręczny
+$n=20$ z Etapu~1 ($\lh=0{,}7$, a reguła bez poprawki daje $0{,}6$),
+monotoniczność straty, przypadek $n\le 8\Rightarrow\lh=1$ (bo
+$B/(n+1)>\alpha$), rozłączność indeksów i determinizm ziaren.
+
+\section{Pierwsze wyniki}
+
+\textbf{Klasyfikator i próg 0,5.} Na 4500 obiektach testowych losowania \#1
+czułość dla poszczególnych etykiet wynosi od $0{,}38$ (etykieta rzadka,
+częstość $0{,}16$) do $0{,}90$. Przy progu $0{,}5$ poniżej progu leży
+$22{,}6\%$ prawdziwych etykiet, w tym $8{,}8\%$ z $\hat p_k\in[0{,}35;0{,}5)$.
+Daje to ryzyko ok.\ $0{,}151$, czyli wyraźnie powyżej $\alpha$.
+
+\begin{center}
+\small
+\begin{tabular}{lccccc}
+\toprule
+Metoda (losowanie \#1) & $\lambda$ & $\Rn(\lambda)$ & lewa strona (4) & ryzyko testowe & rozmiar zbioru\\
+\midrule
+próg $0{,}5$ & 0,500 & 0,152 & --- & 0,151 & 2,15\\
+CRC, $n=50$  & 0,668 & 0,079 & 0,097 & 0,081 & 2,71\\
+CRC, $n=200$ & 0,589 & 0,094 & 0,099 & 0,111 & 2,44\\
+CRC, $n=500$ & 0,615 & 0,098 & 0,099 & 0,101 & 2,53\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+\begin{minipage}[c]{0.52\textwidth}
+\includegraphics[width=\linewidth]{crc_curve_n50}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.45\textwidth}
+\small Dla $n=50$ krzywa z poprawką (zielona) leży nad $\Rn$ o
+$(B-\Rn)/(n+1)$. Reguła bez poprawki wybrałaby pierwszy schodek $\Rn$
+poniżej $\alpha$; CRC czeka, aż poniżej $\alpha$ zejdzie krzywa z poprawką.
+Koszt przejścia z progu $0{,}5$ do CRC to średnio od $0{,}36$ ($n=500$) do $0{,}48$
+($n=50$) etykiety więcej w zbiorze predykcji (10 losowań).
+\end{minipage}
+
+\medskip
+\textbf{Jaka gwarancja jest sprawdzana.} Twierdzenie~1 daje
+$\mathbb{E}[L_{n+1}(\lh)]\le\alpha$, gdzie wartość oczekiwana obejmuje
+losowanie zbioru kalibracyjnego \emph{i} obiektu testowego. Ryzyko na 4500
+obiektach testowych jednego losowania jest bliskie ryzyku warunkowemu przy
+ustalonym $\lh$ i może przekraczać $\alpha$. W pierwszych 10 losowaniach
+ryzyko powyżej $\alpha$ wystąpiło w 3 (dla $n=50$), 5 ($n=200$) i 6
+($n=500$) przypadkach, przy średnich $0{,}091$, $0{,}100$ i $0{,}103$
+(odchylenia $0{,}025$, $0{,}018$, $0{,}012$). Dla $n=500$ błąd standardowy
+średniej z 10 losowań to ok.\ $0{,}004$, więc wynik nie przeczy gwarancji;
+Twierdzenie~2 przewiduje ryzyko w przedziale
+$[\alpha-2B/(n+1);\,\alpha]\approx[0{,}096;\,0{,}1]$. Empirycznie sprawdza się
+więc średnią po wielu losowaniach, a nie każde losowanie osobno. Próg $0{,}5$
+przekroczył $\alpha$ we wszystkich losowaniach.
+
+\section{Utrwalony protokół i plan Etapu 3}
+
+Parametry zapisano w klasie \texttt{Config}: ziarno 17, $\alpha=0{,}1$,
+$B=1$, 3000 obiektów treningowych, pula 5000, kalibracja
+$n\in\{50,200,500\}$ jako zagnieżdżone prefiksy tej samej permutacji, test
+4500 obiektów. Losowanie $r$ używa generatora
+\texttt{default\_rng([17, r])}, dlatego wyniki 10 losowań z tej notatki są
+początkiem serii z Etapu~3, a zmiana liczby losowań nie zmienia już
+wykonanych. W stosunku do przebiegu próbnego zmieniono wyłącznie sposób
+wyprowadzania ziaren, więc liczby mogą się nieznacznie różnić. Zmiany
+względem publikacji: dane syntetyczne zamiast MS~COCO, regresja logistyczna
+zamiast TResNet, $n\le500$ zamiast 4000. W Etapie~3 zaplanowano: 30 losowań
+dla każdego $n$ z histogramami ryzyka, regułę bez poprawki
+(\texttt{naive\_lambda}, już zaimplementowana), gęstszą siatkę
+$n\in[10,2000]$, 1000 losowań, analizę podgrup według $|Y|$ oraz test
+z zaszumionymi cechami naruszający wymienność.
+
+\medskip
+\noindent Repozytorium: \repo
+
+\end{document}
