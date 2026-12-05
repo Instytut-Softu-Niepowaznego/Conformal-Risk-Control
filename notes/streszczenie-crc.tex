@@ -1,0 +1,874 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[polish]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{hyperref}
+
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+
+\newtcolorbox{slownie}{colback=blue!4,colframe=blue!50!black,
+  fonttitle=\bfseries,title={Słownie},breakable}
+\newtcolorbox{przyklad}[1][]{colback=green!4,colframe=green!40!black,
+  fonttitle=\bfseries,title={Przykład#1},breakable}
+\newtcolorbox{zapamietaj}{colback=orange!6,colframe=orange!70!black,
+  fonttitle=\bfseries,title={Do zapamiętania},breakable}
+
+\newcommand{\E}{\mathbb{E}}
+\renewcommand{\P}{\mathbb{P}}
+\newcommand{\1}{\mathbf{1}}
+\newcommand{\Rn}{\widehat{R}_n}
+\newcommand{\lh}{\hat{\lambda}}
+\newcommand{\C}{\mathcal{C}}
+
+\title{Conformal Risk Control prostym językiem\\[0.4em]
+\large Przewodnik po artykule, rozdział po rozdziale}
+\author{Notatki do projektu z Rozpoznawania wzorców}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section*{Jak czytać ten tekst}
+
+Ten tekst objaśnia artykuł \emph{Conformal Risk Control} autorstwa
+Angelopoulosa, Batesa, Fischa, Leia i Schustera, opublikowany na ICLR 2024.
+Kolejność rozdziałów jest taka sama jak w artykule, więc oba teksty można
+czytać równolegle. Numery wzorów w nawiasach, np.~(4), odpowiadają numerom
+z artykułu.
+
+Tekst nie zakłada znajomości conformal prediction. Rozdział~0 tłumaczy
+wszystkie potrzebne pojęcia. Kto zna podstawy statystyki, może go przejrzeć
+pobieżnie. Każdy ważny wzór ma pod sobą niebieską ramkę z jego odczytaniem
+po polsku. Zielone ramki zawierają przykłady na liczbach.
+
+Przez cały tekst przewija się jeden przykład, ten sam co w naszym projekcie.
+Model ogląda zdjęcie i ma wypisać wszystkie obiekty, które na nim są.
+
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section*{0. Pojęcia potrzebne na start}
+\addcontentsline{toc}{section}{0. Pojęcia potrzebne na start}
+
+\subsection*{Model, wyniki i próg}
+
+Na zdjęciu są pies, kot i piłka. Model nie odpowiada od razu listą obiektów.
+Dla każdej możliwej klasy zwraca liczbę od 0 do 1, która mówi, jak bardzo
+jest pewny, że ta klasa jest na zdjęciu. Te liczby to \emph{wyniki} modelu.
+
+\begin{center}
+\begin{tabular}{lccccc}
+\toprule
+klasa & pies & kot & piłka & samochód & rower\\
+\midrule
+wynik modelu & 0,9 & 0,6 & 0,2 & 0,3 & 0,05\\
+czy naprawdę jest na zdjęciu & tak & tak & tak & nie & nie\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Żeby dostać listę, trzeba wybrać \emph{próg}. Model wypisuje każdą klasę,
+której wynik jest co najmniej równy progowi. Przy progu 0,5 odpowiedź to
+\{pies, kot\}. Przy progu 0,25 odpowiedź to \{pies, kot, samochód\}.
+
+Niski próg daje dłuższą listę. Dłuższa lista rzadziej pomija prawdziwe
+obiekty, ale częściej zawiera obiekty, których nie ma. Cały artykuł dotyczy
+tego, \emph{jak dobrać próg}, żeby mieć gwarancję, że model nie pomija za
+dużo.
+
+\subsection*{Strata}
+
+\emph{Strata} to liczba, która mówi, jak zła jest jedna odpowiedź. W naszym
+temacie strata to odsetek prawdziwych obiektów, których model nie wypisał.
+Po angielsku nazywa się to \emph{false negative rate}, w skrócie FNR.
+
+\begin{przyklad}[: strata FNR]
+Na zdjęciu są 3 obiekty. Przy progu 0,5 model wypisał psa i kota, a pominął
+piłkę. Pominął 1 z 3 obiektów, więc strata wynosi $1/3$. Przy progu 0,1
+model wypisuje też piłkę, więc nic nie pomija i strata wynosi $0$.
+\end{przyklad}
+
+Strata tego typu ma dwie ważne cechy. Zawsze leży między 0 a 1. Poza tym
+nie rośnie, gdy lista się wydłuża, bo dopisanie obiektu nie może sprawić, że
+pominiętych będzie więcej. Artykuł opiera się właśnie na tych dwóch cechach.
+
+\subsection*{Wartość oczekiwana i ryzyko}
+
+Strata dotyczy jednego zdjęcia. Dla całego modelu liczy się średnia strata
+po bardzo wielu zdjęciach. W statystyce taka średnia nazywa się
+\emph{wartością oczekiwaną} i oznacza się ją literą $\E$. Średnią stratę
+artykuł nazywa \emph{ryzykiem}.
+
+Zdanie $\E[\text{strata}]\le 0{,}1$ znaczy więc, że gdyby powtórzyć
+eksperyment bardzo wiele razy, średnia strata wyniesie najwyżej 0,1. W naszym
+przykładzie oznacza to, że model średnio pomija najwyżej 10\% prawdziwych
+obiektów.
+
+\subsection*{Trzy zbiory danych}
+
+Metoda z artykułu działa na modelu, który już jest wytrenowany. Dane dzieli
+się na trzy części.
+
+\begin{enumerate}[nosep]
+\item Zbiór treningowy służy do wytrenowania modelu. Metoda go nie używa.
+\item Zbiór kalibracyjny to $n$ zdjęć z poprawnymi etykietami, których model
+  nie widział w czasie treningu. Na nich metoda dobiera próg.
+\item Zbiór testowy to nowe zdjęcia, na których model będzie potem działał.
+  Gwarancja dotyczy właśnie ich.
+\end{enumerate}
+
+Artykuł zapisuje zdjęcia kalibracyjne jako pary $(X_1,Y_1),\dots,(X_n,Y_n)$.
+$X_i$ to zdjęcie, a $Y_i$ to zbiór obiektów, które naprawdę na nim są. Nowe
+zdjęcie testowe ma numer $n+1$, czyli $(X_{n+1},Y_{n+1})$.
+
+\subsection*{Wymienialność}
+
+Metoda potrzebuje jednego założenia o danych. Zdjęcie testowe musi
+pochodzić z tego samego źródła co zdjęcia kalibracyjne. Ściślej, gdyby
+wymieszać $n+1$ zdjęć, nie dałoby się zgadnąć, które z nich jest testowe.
+Taką własność nazywa się \emph{wymienialnością}.
+
+Z wymienialności wynika fakt, na którym stoją wszystkie dowody w artykule.
+Jeśli ktoś pokaże wszystkie $n+1$ zdjęć w losowej kolejności, to każde z nich
+jest testowym z takim samym prawdopodobieństwem $\frac{1}{n+1}$. Działa to
+jak potasowana talia kart, z której wyciąga się jedną.
+
+Wymienialność zachodzi na przykład wtedy, gdy wszystkie zdjęcia wylosowano
+niezależnie z tej samej puli. Nie zachodzi, gdy kalibracja pochodzi
+z jednego szpitala, a test z innego. Tym przypadkiem zajmuje się
+rozdział~4.1.
+
+\subsection*{Parametr lambda zamiast progu}
+
+Artykuł nie mówi o progu, tylko o parametrze $\lambda$, czytanym ,,lambda''.
+Związek jest prosty:
+\[
+  \text{próg}=1-\lambda .
+\]
+Przy $\lambda=0$ próg wynosi 1 i model prawie nic nie wypisuje. Przy
+$\lambda=1$ próg wynosi 0 i model wypisuje wszystkie klasy. Autorzy
+odwrócili kierunek, żeby zachodziła prosta reguła: \emph{większa lambda
+oznacza ostrożniejszy model}, czyli dłuższą listę i mniejszą stratę.
+
+\subsection*{Symbole}
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{>{$}l<{$} p{11.5cm}}
+\toprule
+\text{Symbol} & Znaczenie\\
+\midrule
+n & liczba zdjęć kalibracyjnych\\
+\alpha & dopuszczalna średnia strata, którą wybiera użytkownik, np.~$0{,}1$\\
+\lambda & parametr ostrożności, $\text{próg}=1-\lambda$\\
+\C_\lambda(x) & lista obiektów, którą model wypisuje dla zdjęcia $x$ przy danej $\lambda$\\
+L_i(\lambda) & strata zdjęcia numer $i$ przy danej $\lambda$\\
+B & największa możliwa strata, u nas $B=1$\\
+\Rn(\lambda) & średnia strata na zdjęciach kalibracyjnych przy danej $\lambda$\\
+\lh & lambda wybrana przez metodę, czyta się ,,lambda z daszkiem''\\
+\E[\dots] & wartość oczekiwana, czyli średnia po bardzo wielu powtórzeniach\\
+\P(\dots) & prawdopodobieństwo\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Warto zapamiętać, że $L_i$ to nie jedna liczba, tylko \emph{funkcja}. Dla
+każdej wartości $\lambda$ daje inną stratę. Artykuł traktuje każde zdjęcie
+jako krzywą, która mówi, ile ono traci przy każdej możliwej lambdzie.
+
+\begin{przyklad}[: krzywa straty jednego zdjęcia]
+Zdjęcie z psem, kotem i piłką ma wyniki 0,9, 0,6 i 0,2. Pies
+pojawia się na liście, gdy próg spadnie do 0,9, czyli przy $\lambda\ge0{,}1$.
+Kot pojawia się przy $\lambda\ge0{,}4$, a piłka przy $\lambda\ge0{,}8$.
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+$\lambda$ & od 0 do 0,1 & od 0,1 do 0,4 & od 0,4 do 0,8 & od 0,8 do 1\\
+\midrule
+wypisane obiekty & żaden & pies & pies, kot & pies, kot, piłka\\
+strata $L(\lambda)$ & 1 & 2/3 & 1/3 & 0\\
+\bottomrule
+\end{tabular}
+\end{center}
+Krzywa schodzi schodkami w dół. Nigdy nie idzie w górę.
+\end{przyklad}
+
+%=====================================================================
+\section{Wstęp}
+
+\subsection*{Jaki problem rozwiązuje artykuł}
+
+Gotowy model ma działać bezpiecznie, np.~w medycynie. Sama
+dokładność zmierzona na zbiorze testowym nie wystarcza. Potrzebna jest
+gwarancja w rodzaju ,,ten system średnio pomija najwyżej 10\% zmian
+chorobowych''. Gwarancja ma działać dla każdego modelu i każdego rozkładu
+danych, bez dodatkowych założeń.
+
+\subsection*{Co było wcześniej}
+
+Istnieje metoda \emph{conformal prediction}, w skrócie CP. Ona też dobiera
+próg na zbiorze kalibracyjnym. Daje gwarancję:
+\begin{equation}\tag{1}
+  \P\bigl(Y_{n+1}\notin \C(X_{n+1})\bigr)\le\alpha .
+\end{equation}
+
+\begin{slownie}
+Prawdopodobieństwo, że prawdziwa odpowiedź nie trafi na listę zwróconą
+przez model, wynosi najwyżej $\alpha$. Znak $\notin$ czyta się
+,,nie należy do''.
+\end{slownie}
+
+CP liczy tylko jedno: czy prawdziwa odpowiedź jest na liście, czy nie. To
+pasuje do zwykłej klasyfikacji, gdzie zdjęcie ma jedną etykietę. Przy kilku
+obiektach na zdjęciu takie pytanie jest za ostre. Pominięcie jednego
+obiektu z dziesięciu to co innego niż pominięcie wszystkich, a CP traktuje
+oba przypadki tak samo.
+
+\subsection*{Co proponuje artykuł}
+
+Autorzy zastępują pytanie tak lub nie dowolną stratą. Ich gwarancja to:
+\begin{equation}\tag{2}
+  \E\bigl[\ell(\C(X_{n+1}),Y_{n+1})\bigr]\le\alpha .
+\end{equation}
+
+\begin{slownie}
+Średnia strata na nowych zdjęciach wynosi najwyżej $\alpha$. Symbol $\ell$
+to funkcja straty, np.~FNR.
+\end{slownie}
+
+Wzór (2) obejmuje wzór (1) jako szczególny przypadek. Wystarczy przyjąć
+stratę równą 1, gdy prawdziwej odpowiedzi nie ma na liście, i 0 w przeciwnym
+razie. Średnia z takiej straty to dokładnie prawdopodobieństwo pomyłki.
+
+Strata musi spełniać jeden warunek. Nie może rosnąć, gdy lista się
+wydłuża. FNR go spełnia.
+
+\subsection{Algorytm i zapowiedź wyników}
+
+Artykuł formułuje cel tak:
+\begin{equation}\tag{3}
+  \E\bigl[L_{n+1}(\lh)\bigr]\le\alpha .
+\end{equation}
+
+\begin{slownie}
+Trzeba wybrać $\lh$ na podstawie samych zdjęć kalibracyjnych, tak żeby
+średnia strata nowego zdjęcia przy tej lambdzie wynosiła najwyżej $\alpha$.
+\end{slownie}
+
+Algorytm zaczyna od policzenia średniej straty na kalibracji dla każdej
+lambdy:
+\[
+  \Rn(\lambda)=\frac{L_1(\lambda)+L_2(\lambda)+\dots+L_n(\lambda)}{n}.
+\]
+Potem wybiera lambdę według wzoru:
+\begin{equation}\tag{4}
+  \lh=\inf\Bigl\{\lambda:\ \frac{n}{n+1}\Rn(\lambda)+\frac{B}{n+1}\le\alpha\Bigr\}.
+\end{equation}
+
+\begin{slownie}
+Spośród wszystkich lambd, dla których wyrażenie po lewej stronie nie
+przekracza $\alpha$, weź najmniejszą. Najmniejsza lambda to najmniej
+ostrożny model, czyli najkrótsze listy, które jeszcze spełniają warunek.
+Symbol $\inf$, czyli infimum, można tu czytać jako ,,najmniejsza wartość''.
+Jeśli żadna lambda nie spełnia warunku, algorytm bierze największą możliwą,
+czyli wypisuje wszystkie klasy.
+\end{slownie}
+
+\subsection*{\texorpdfstring{Skąd się bierze ułamek $\frac{B}{n+1}$}{Skąd się bierze ułamek B/(n+1)}}
+
+To najważniejszy pomysł całego artykułu. Wyrażenie z wzoru (4) można
+przepisać tak:
+\[
+  \frac{n}{n+1}\Rn(\lambda)+\frac{B}{n+1}
+  =\frac{L_1(\lambda)+\dots+L_n(\lambda)+B}{n+1}.
+\]
+Po prawej stronie stoi średnia z $n+1$ strat. Pierwsze $n$ to straty zdjęć
+kalibracyjnych i są znane. Ostatnia to strata zdjęcia testowego, która
+jest nieznana. Algorytm wstawia za nią najgorszą możliwą wartość $B$, czyli
+zakłada, że model na nowym zdjęciu pominie wszystko.
+
+To pesymistyczne założenie robi z metody bezpieczną. Proste podejście
+,,weź lambdę, przy której średnia strata na kalibracji wynosi najwyżej
+$\alpha$'' daje trochę za duże ryzyko. Powód jest taki, że lambdę dobiera
+się na tych samych danych, na których mierzy się stratę, więc wynik wychodzi
+odrobinę zbyt optymistyczny.
+
+\begin{przyklad}[: wybór lambdy]
+Niech $n=20$, $B=1$ i $\alpha=0{,}1$. Tabela pokazuje średnią stratę na
+kalibracji dla kilku lambd oraz wyrażenie z wzoru (4), czyli
+$(20\cdot\Rn+1)/21$.
+\begin{center}
+\begin{tabular}{lcccccc}
+\toprule
+$\lambda$ & 0,3 & 0,4 & 0,5 & 0,6 & 0,7 & 0,8\\
+\midrule
+$\Rn(\lambda)$ & 0,30 & 0,20 & 0,12 & 0,08 & 0,05 & 0,02\\
+wyrażenie z (4) & 0,333 & 0,238 & 0,162 & 0,124 & 0,095 & 0,067\\
+\bottomrule
+\end{tabular}
+\end{center}
+Proste podejście wybrałoby $\lambda=0{,}6$, bo tam średnia strata
+$0{,}08$ jest już poniżej $0{,}1$. Algorytm CRC patrzy na drugi wiersz
+i wybiera $\lh=0{,}7$, bo dopiero tam wartość $0{,}095$ spada poniżej
+$0{,}1$. CRC jest więc trochę ostrożniejszy.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=9cm,height=5.5cm,xmin=0.25,xmax=0.85,ymin=0,ymax=0.36,
+  xlabel={$\lambda$},ylabel={średnia strata},legend pos=outer north east,
+  legend style={font=\small},grid=major,grid style={gray!20}]
+\addplot[thick,blue,mark=*] coordinates {(0.3,0.30) (0.4,0.20) (0.5,0.12)
+  (0.6,0.08) (0.7,0.05) (0.8,0.02)};
+\addlegendentry{$\widehat R_n(\lambda)$}
+\addplot[thick,red,dashed,mark=square*] coordinates {(0.3,0.333) (0.4,0.238)
+  (0.5,0.162) (0.6,0.124) (0.7,0.095) (0.8,0.067)};
+\addlegendentry{wyrażenie z (4)}
+\addplot[black,dotted,thick] coordinates {(0.25,0.1) (0.85,0.1)};
+\addlegendentry{$\alpha=0{,}1$}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+Czerwona linia leży zawsze nad niebieską. Metoda wybiera pierwszy punkt,
+w którym czerwona linia schodzi poniżej linii kropkowanej.
+\end{przyklad}
+
+\subsection*{\texorpdfstring{Ile kosztuje ostrożność przy małym $n$}{Ile kosztuje ostrożność przy małym n}}
+
+Warunek z wzoru (4) można przepisać jeszcze inaczej:
+\[
+  \Rn(\lambda)\le\alpha-\frac{B-\alpha}{n}.
+\]
+CRC to więc proste podejście z progiem obniżonym o $\frac{B-\alpha}{n}$.
+Dla $B=1$ i $\alpha=0{,}1$ wychodzi tak:
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+liczba zdjęć kalibracyjnych $n$ & 10 & 50 & 200 & 500\\
+\midrule
+wymagana średnia strata na kalibracji & 0,010 & 0,082 & 0,0955 & 0,0982\\
+\bottomrule
+\end{tabular}
+\end{center}
+Przy 10 zdjęciach strata na kalibracji musi być prawie zerowa. Przy mniej
+niż 9 zdjęciach warunku nie da się spełnić i metoda każe wypisywać
+wszystkie klasy. Przy 500 zdjęciach poprawka jest prawie niewidoczna. Nasz
+projekt bada właśnie ten efekt.
+
+\subsection*{Co artykuł udowadnia}
+
+Twierdzenie 1 mówi, że algorytm spełnia wzór (3), czyli średnia strata
+wynosi najwyżej $\alpha$.
+
+Twierdzenie 2 mówi, że przy kilku dodatkowych założeniach średnia strata
+wynosi co najmniej
+\begin{equation}\tag{5}
+  \alpha-\frac{2B}{n+1}.
+\end{equation}
+Ryzyko jest więc ściśnięte w wąskim przedziale tuż pod $\alpha$. Dla
+$n=1000$ jest to przedział od $0{,}098$ do $0{,}1$. Metoda nie przesadza
+z ostrożnością.
+
+Rozdział 2.4 pokazuje, że bez warunku o nierosnącej stracie gwarancja
+przestaje działać.
+
+\subsection{Prace powiązane}
+
+Conformal prediction wymyślił Vladimir Vovk ze współpracownikami pod koniec
+lat 90. Wersję z osobnym zbiorem kalibracyjnym, na której opiera się
+artykuł, opisali Papadopoulos i inni w 2002 roku.
+
+Wcześniej powstały też metody kontroli ryzyka o nazwach RCPS i Learn then
+Test, częściowo tych samych autorów. Dają one gwarancję innego rodzaju.
+Warto zrozumieć różnicę.
+
+\begin{itemize}
+\item CRC daje gwarancję \emph{średnio}. Ktoś losuje zbiór kalibracyjny,
+  dobiera próg i mierzy ryzyko. Po wielu takich powtórzeniach średnie ryzyko
+  wynosi najwyżej $\alpha$. W pojedynczym powtórzeniu ryzyko może wyjść
+  większe.
+\item RCPS i Learn then Test dają gwarancję \emph{prawie zawsze}. W co
+  najmniej $95\%$ powtórzeń ryzyko wynosi najwyżej $\alpha$. Ta gwarancja
+  jest mocniejsza, ale wymaga wyboru dodatkowego parametru i daje
+  ostrożniejsze progi.
+\end{itemize}
+
+Autorzy wspominają też, że podobną gwarancję dałoby się wyprowadzić
+z klasycznych nierówności statystycznych. Byłaby jednak dużo luźniejsza.
+Błąd tamtych metod maleje jak $1/\sqrt{n}$, a błąd CRC jak $1/n$, czyli
+szybciej.
+
+%=====================================================================
+\section{Teoria}
+
+Ten rozdział zawiera dwa główne twierdzenia i ich dowody. Dowody są krótkie
+i opierają się na jednym pomyśle, więc warto je zrozumieć.
+
+\subsection{\texorpdfstring{Twierdzenie 1: ryzyko nie przekracza $\alpha$}{Twierdzenie 1: ryzyko nie przekracza alfa}}
+
+Twierdzenie ma takie założenia:
+\begin{enumerate}[nosep]
+\item Zdjęcia są wymienialne, czyli testowe wygląda tak samo jak
+  kalibracyjne.
+\item Krzywa straty każdego zdjęcia nigdy nie rośnie, gdy rośnie $\lambda$.
+\item W najostrożniejszym ustawieniu strata wynosi najwyżej $\alpha$. Dla FNR
+  to oczywiste, bo przy $\lambda=1$ model wypisuje wszystko i nic nie
+  pomija.
+\item Strata nigdy nie przekracza $B$.
+\item Krzywa straty jest prawostronnie ciągła. To szczegół techniczny. Mówi,
+  że w miejscu schodka krzywa ma już wartość z dolnego stopnia. Na
+  skończonej siatce lambd można o nim zapomnieć.
+\end{enumerate}
+Teza brzmi $\E[L_{n+1}(\lh)]\le\alpha$.
+
+\subsection*{Dowód krok po kroku}
+
+Dowód porównuje prawdziwy algorytm z wyimaginowaną \emph{wyrocznią}. Wyrocznia
+zna stratę zdjęcia testowego, czego prawdziwy algorytm nie wie.
+
+\textbf{Krok 1. Wyrocznia.} Wyrocznia liczy średnią stratę po wszystkich
+$n+1$ zdjęciach, razem z testowym, i wybiera najmniejszą lambdę, przy której
+ta średnia wynosi najwyżej $\alpha$. Jej wybór oznacza się $\lh'$. W praktyce
+nie da się go policzyć. Służy wyłącznie do dowodu.
+
+\textbf{Krok 2. Algorytm jest ostrożniejszy od wyroczni.} Algorytm też
+liczy średnią z $n+1$ strat, ale za stratę testową wstawia $B$. Prawdziwa
+strata testowa jest najwyżej $B$, więc średnia algorytmu jest zawsze co
+najmniej taka jak średnia wyroczni. Jeśli jakaś lambda przechodzi test
+algorytmu, to tym bardziej przechodzi test wyroczni. Algorytm wybiera więc
+lambdę co najmniej tak dużą jak wyrocznia:
+\[
+  \lh\ \ge\ \lh' .
+\]
+
+\textbf{Krok 3. Ostrożniej znaczy mniejsza strata.} Krzywa straty nie rośnie.
+Większa lambda daje więc stratę nie większą. Stąd strata testowa przy
+wyborze algorytmu jest nie większa niż przy wyborze wyroczni. Wystarczy
+pokazać, że wyrocznia ma średnią stratę najwyżej $\alpha$.
+
+\textbf{Krok 4. Talia kart.} Wyrocznia patrzy na wszystkie $n+1$ zdjęć, ale
+jej wybór nie zależy od tego, które z nich jest testowe. Liczy przecież
+zwykłą średnią, a średnia nie zależy od kolejności. Z wymienialności zdjęcie
+testowe jest jednym z $n+1$ zdjęć wybranym losowo. Średnia strata losowo
+wybranego zdjęcia jest równa średniej stracie wszystkich zdjęć. Ta średnia
+wynosi najwyżej $\alpha$, bo tak wyrocznia dobrała lambdę.
+
+\begin{przyklad}[: krok 4 na liczbach]
+Są 4 zdjęcia, 3 kalibracyjne i 1 testowe. Przy wybranej przez wyrocznię
+lambdzie mają straty $0$, $0$, $0{,}5$ i $1$. Średnia wynosi
+$1{,}5/4=0{,}375$. Nie wiadomo, które zdjęcie jest testowe. Każde jest nim
+z szansą $1/4$. Średnia strata testowa wynosi więc
+\[
+  \tfrac14\cdot0+\tfrac14\cdot0+\tfrac14\cdot0{,}5+\tfrac14\cdot1=0{,}375,
+\]
+czyli dokładnie tyle co średnia ze wszystkich czterech.
+\end{przyklad}
+
+\textbf{Krok 5. Złożenie.} Strata algorytmu jest nie większa niż strata
+wyroczni, a średnia strata wyroczni wynosi najwyżej $\alpha$. Koniec dowodu.
+
+\begin{zapamietaj}
+Cały dowód to trzy fakty. Algorytm jest ostrożniejszy od wyroczni, bo
+zakłada najgorszą stratę testową. Ostrożniejszy model ma nie większą stratę,
+bo krzywa straty nie rośnie. Wyrocznia ma średnią stratę najwyżej $\alpha$,
+bo zdjęcie testowe jest losową kartą z talii.
+\end{zapamietaj}
+
+\subsection{\texorpdfstring{Twierdzenie 2: ryzyko nie jest dużo mniejsze od $\alpha$}{Twierdzenie 2: ryzyko nie jest dużo mniejsze od alfa}}
+
+Samo Twierdzenie 1 nie wystarcza. Da się je spełnić w głupi sposób. Model,
+który zawsze wypisuje wszystkie klasy, ma stratę 0, ale jest bezużyteczny.
+Twierdzenie 2 mówi, że CRC tak nie robi. Ryzyko wynosi co najmniej
+$\alpha-\frac{2B}{n+1}$, czyli prawie dokładnie $\alpha$.
+
+\subsection*{Dodatkowe założenia}
+
+Zdjęcia muszą być niezależne, a strata nieujemna. Trzecie założenie dotyczy
+schodków na krzywych strat. Każde zdjęcie ma swoje schodki w miejscach
+zależnych od wyników modelu. Założenie wymaga, żeby schodki różnych zdjęć
+prawie nigdy nie wypadały w tym samym miejscu. Wystarczy, że wyniki modelu
+są liczbami z pełnego przedziału, a nie np.~tylko $0{,}2$, $0{,}5$ i $0{,}8$.
+
+Po co to założenie? Średnia strata to suma krzywych podzielona przez $n$.
+Jeśli schodki nie nakładają się, średnia w jednym miejscu spada najwyżej
+o $B/n$. Artykuł nazywa ten fakt lematem o skokach. Gdyby wiele schodków
+wypadło w jednym miejscu, średnia mogłaby spaść naraz bardzo nisko.
+Algorytm przeskoczyłby wtedy daleko poniżej $\alpha$ i byłby za ostrożny.
+
+\subsection*{Idea dowodu}
+
+Dowód używa drugiej wyroczni, tym razem ostrożniejszej od algorytmu. Ta
+wyrocznia zna stratę testową, a mimo to dolicza do średniej dodatkowe
+$\frac{B}{n+1}$. Algorytm leży więc między dwiema wyroczniami. Pierwsza daje
+ryzyko co najwyżej $\alpha$. Druga daje ryzyko co najmniej
+$\alpha-\frac{2B}{n+1}$. Jedno $\frac{B}{n+1}$ pochodzi z dodatku
+w jej warunku. Drugie pochodzi z lematu o skokach, bo w miejscu wyboru
+średnia mogła spaść najwyżej o $\frac{B}{n+1}$.
+
+\subsection{Conformal prediction jako szczególny przypadek}
+
+Ten rozdział sprawdza, że przy stracie typu tak lub nie algorytm CRC daje
+dokładnie klasyczne conformal prediction.
+
+W CP każde zdjęcie dostaje jedną liczbę $s_i$ zwaną \emph{wynikiem
+niezgodności}. Duży wynik oznacza, że prawdziwa etykieta słabo pasuje do
+zdjęcia. Strata wynosi 1, gdy $s_i>\lambda$, i 0 w przeciwnym razie. Po
+wstawieniu do wzoru (4) warunek zamienia się w taki:
+\[
+  \text{liczba zdjęć z } s_i\le\lambda\ \ \ge\ \ \lceil(n+1)(1-\alpha)\rceil .
+\]
+
+\begin{slownie}
+Wybierz najmniejszą lambdę, poniżej której leży odpowiednio dużo wyników.
+Nawiasy $\lceil\ \rceil$ oznaczają zaokrąglenie w górę. To jest dokładnie
+przepis klasycznego CP. W CP od zawsze pojawiało się $n+1$ zamiast $n$
+i teraz widać, skąd. To ten sam pesymistyczny punkt testowy co w CRC.
+\end{slownie}
+
+\begin{przyklad}[: CP na liczbach]
+Niech $n=9$ i $\alpha=0{,}2$. Wtedy $\lceil 10\cdot0{,}8\rceil=8$. Trzeba
+wybrać lambdę, poniżej której leży 8 z 9 wyników, czyli ósmy wynik od
+najmniejszego.
+\end{przyklad}
+
+Dla CP znana jest dolna granica $\alpha-\frac1{n+1}$. Twierdzenie 2 daje
+w tym przypadku $\alpha-\frac2{n+1}$, czyli trochę słabszy wynik. Autorzy nie
+wiedzą, czy dla ogólnych strat da się to poprawić. Przy rozsądnym $n$ ta
+różnica nie ma praktycznego znaczenia.
+
+\subsection{Co jeśli strata może rosnąć}
+
+Do tej pory strata nigdy nie rosła razem z lambdą. Ten rozdział pokazuje, że
+to założenie jest konieczne.
+
+Stwierdzenie 1 mówi, że bez niego średnia strata może wyjść prawie równa
+$B$, czyli najgorsza możliwa. Dzieje się tak niezależnie od wybranego
+$\alpha$.
+
+Konstrukcja z dowodu przypomina rzuty monetą. Tysiąc osób rzuca monetą po
+dziesięć razy. Któraś z nich przez przypadek wyrzuci prawie same orły. Jeśli
+wybrać właśnie ją i kazać jej rzucać dalej, wyniki wrócą do normy. W
+artykule rolę osób grają różne wartości lambdy. Strata przy każdej lambdzie
+jest losowa i niezależna od pozostałych. Przy bardzo wielu lambdach któraś
+przez przypadek wygląda dobrze na kalibracji. Algorytm ją wybiera, a na
+zdjęciu testowym strata jest znowu duża.
+
+Gdy strata nie rośnie, ten problem znika. Wszystkie lambdy leżą wtedy na
+jednej osi w ustalonej kolejności i nie ma wielu niezależnych szans na
+przypadkowy dobry wynik.
+
+\subsection*{Jak naprawić stratę, która czasem rośnie}
+
+Wniosek 1 podaje prosty sposób. Każdą krzywą straty zastępuje się krzywą
+leżącą nad nią, która już nie rośnie. W każdym punkcie bierze się największą
+stratę z tego punktu i wszystkich punktów na prawo:
+\[
+  \tilde L_i(\lambda)=\sup_{\lambda'\ge\lambda}L_i(\lambda').
+\]
+
+\begin{przyklad}[: naprawa krzywej]
+Krzywa ma w kolejnych punktach wartości $0{,}5$, $0{,}2$, $0{,}4$, $0{,}1$,
+$0$. Wartość $0{,}2$ zamienia się na $0{,}4$, bo dalej na prawo jest
+$0{,}4$. Wynik to $0{,}5$, $0{,}4$, $0{,}4$, $0{,}1$, $0$.
+\end{przyklad}
+
+Nowa krzywa jest wszędzie nie niższa od starej. Gwarancja dla nowej krzywej
+daje więc gwarancję dla starej. Metoda ma sens tylko wtedy, gdy strata
+rośnie rzadko i niewiele. W przeciwnym razie nowa krzywa jest dużo wyżej od
+starej i algorytm wybiera bardzo ostrożne lambdy.
+
+Dodatek A artykułu opisuje drugi sposób. Zamiast naprawiać każdą krzywą
+osobno, naprawia się od razu średnią. Ten sposób działa tylko przy bardzo
+dużym $n$, a autorzy nie wiedzą, czy działa przy skończonym.
+
+%=====================================================================
+\section{Przykłady}
+
+Autorzy sprawdzili metodę na czterech zadaniach. W każdym z nich strata
+leży między 0 a 1 i nie rośnie. W każdym wykonali 1000 razy ten sam
+eksperyment. Za każdym razem losowali nowy podział na kalibrację i test,
+dobierali lambdę i mierzyli stratę na teście.
+
+\begin{center}
+\small
+\begin{tabular}{p{3.6cm}p{3.2cm}rrcc}
+\toprule
+Zadanie & Dane & $n$ & $\alpha$ & średnie ryzyko & rozrzut\\
+\midrule
+wykrywanie polipów na zdjęciach jelita & 5 zbiorów polipów & 1000 & 0,1 & 0,0987 & 0,0114\\
+wiele obiektów na zdjęciu & MS COCO, 80 klas & 4000 & 0,1 & 0,0996 & 0,0052\\
+klasyfikacja w drzewie kategorii & ImageNet & 30000 & 0,05 & 0,0499 & 0,0011\\
+odpowiadanie na pytania & Natural Questions & 2500 & 0,3 & 0,2996 & 0,0150\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Średnie ryzyko wychodzi wszędzie tuż pod $\alpha$, tak jak przewidują
+Twierdzenia 1 i 2. Rozrzut, czyli odchylenie standardowe, maleje, gdy danych
+jest więcej.
+
+\subsection{Wykrywanie polipów}
+
+Model ogląda zdjęcie z kolonoskopii i dla każdego piksela zwraca szansę, że
+piksel należy do polipa. Lista to zbiór pikseli z wynikiem co najmniej
+$1-\lambda$. Strata to odsetek pikseli polipa, które nie trafiły do zbioru.
+Przy $\alpha=0{,}1$ zaznaczony obszar zawiera średnio co najmniej 90\%
+pikseli polipa. Model bazowy nazywa się PraNet.
+
+\subsection{Wiele obiektów na zdjęciu}
+
+Strata jest dokładnie taka sama jak przy polipach, tylko zamiast pikseli są
+klasy obiektów. \textbf{To zadanie odpowiada naszemu projektowi.} Autorzy
+użyli zbioru MS COCO z 80 klasami i modelu TResNet.
+
+\subsection{Drzewo kategorii}
+
+Klasy w ImageNet tworzą drzewo. Golden retriever jest psem, pies jest
+ssakiem, ssak jest zwierzęciem. Model może odpowiedzieć ogólniej, gdy nie
+jest pewny. Zamiast ,,golden retriever'' może powiedzieć ,,pies'', a przy
+dużej niepewności ,,zwierzę''. Lambda decyduje, jak wysoko w drzewie model
+może się cofnąć. Strata to odległość w drzewie między odpowiedzią modelu
+a prawdziwą klasą, podzielona przez głębokość drzewa, która wynosi 14. Gdy
+prawdziwa klasa leży pod odpowiedzią modelu, strata wynosi 0.
+
+\subsection{Odpowiadanie na pytania}
+
+Model dostaje pytanie, np.~,,Gdzie urodził się Barack Obama?'', i zwraca
+listę kandydatów na odpowiedź. Poprawnych odpowiedzi może być kilka, np.\
+,,Hawaje'' i ,,Honolulu, Hawaje''. Miara F1 mówi, jak bardzo dwie odpowiedzi
+pokrywają się słowami. Strata to 1 minus F1 najlepszego kandydata z listy.
+Dłuższa lista nie może pogorszyć najlepszego kandydata, więc strata nie
+rośnie. Autorzy wybrali $\alpha=0{,}3$, bo przy F1 co najmniej $0{,}7$
+odpowiedź jest zwykle prawie poprawna.
+
+\subsection*{Jak to wygląda w praktyce: nasza symulacja}
+
+Żeby pokazać, co znaczy gwarancja średnio, przeprowadzono prostą symulację
+podobną do naszego projektu. Jest w niej 5 klas, a każdy obiekt jest na
+zdjęciu z szansą 30\%. Wyniki modelu są losowe, wyższe dla obiektów obecnych
+na zdjęciu. Przyjęto $\alpha=0{,}1$. Dla $n=50$ i $n=500$ powtórzono 1000
+razy całą procedurę i za każdym razem zmierzono ryzyko na 20\,000 nowych
+zdjęć.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=13cm,height=6cm,ybar,bar width=0.004,
+  xmin=0,xmax=0.2,ymin=0,
+  xlabel={ryzyko zmierzone na teście w jednym powtórzeniu},
+  ylabel={odsetek powtórzeń},
+  legend style={font=\small},legend pos=north east,
+  xticklabel style={/pgf/number format/fixed},
+  yticklabel style={/pgf/number format/fixed},
+  scaled x ticks=false,scaled y ticks=false]
+\addplot[fill=orange!60,draw=orange!80!black] coordinates {(0.005,0.000)
+  (0.015,0.007) (0.025,0.025) (0.035,0.043) (0.045,0.080) (0.055,0.114)
+  (0.065,0.116) (0.075,0.101) (0.085,0.119) (0.095,0.103) (0.105,0.083)
+  (0.115,0.057) (0.125,0.035) (0.135,0.051) (0.145,0.025) (0.155,0.012)
+  (0.165,0.006) (0.175,0.011) (0.185,0.008) (0.195,0.004)};
+\addlegendentry{$n=50$}
+\addplot[fill=blue!50,draw=blue!70!black] coordinates {(0.005,0.000)
+  (0.015,0.000) (0.025,0.000) (0.035,0.000) (0.045,0.000) (0.055,0.000)
+  (0.065,0.003) (0.075,0.039) (0.085,0.171) (0.095,0.367) (0.105,0.287)
+  (0.115,0.109) (0.125,0.020) (0.135,0.004) (0.145,0.000) (0.155,0.000)
+  (0.165,0.000) (0.175,0.000) (0.185,0.000) (0.195,0.000)};
+\addlegendentry{$n=500$}
+\draw[black,thick,dashed] (axis cs:0.1,0) -- (axis cs:0.1,0.38)
+  node[above,font=\small] {$\alpha$};
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+$n$ & średnie ryzyko & odchylenie standardowe & powtórzenia z ryzykiem powyżej $\alpha$\\
+\midrule
+50 & 0,085 & 0,035 & 29\%\\
+500 & 0,098 & 0,011 & 42\%\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Wykres pokazuje trzy rzeczy. Średnie ryzyko w obu przypadkach jest poniżej
+$\alpha$, więc gwarancja działa. Przy $n=50$ metoda jest ostrożniejsza
+i średnio zostaje daleko pod $\alpha$, ale pojedyncze wyniki bardzo się
+różnią. Przy $n=500$ wyniki skupiają się blisko $\alpha$.
+
+Najważniejsza obserwacja dotyczy ostatniej kolumny tabeli. W wielu
+powtórzeniach ryzyko jest \emph{większe} od $\alpha$. To nie jest błąd.
+Gwarancja CRC dotyczy średniej po powtórzeniach, a nie każdego powtórzenia
+osobno. Im ciaśniejsza metoda, tym bliżej połowy powtórzeń leży powyżej
+$\alpha$.
+
+%=====================================================================
+\section{Rozszerzenia}
+
+W tym rozdziale autorzy pokazują pięć wariantów metody. Prawie każdy działa
+tak samo. Definiuje się nową stratę, która nie rośnie, i stosuje się do niej
+zwykłe CRC. Dowody są kopiami dowodu Twierdzenia 1.
+
+\subsection{Gdy dane testowe różnią się od kalibracyjnych}
+
+Kalibracja pochodzi ze szpitala A, a model ma działać w szpitalu B. Wtedy
+wymienialność nie zachodzi i zwykła gwarancja może nie działać.
+
+Jeśli wiadomo, czym różnią się szpitale, można to poprawić wagami. Przykład:
+starsi pacjenci są w szpitalu B dwa razy częściej niż w A. Wtedy strata
+każdego starszego pacjenta z kalibracji liczy się podwójnie. Zamiast zwykłej
+średniej algorytm liczy średnią ważoną. Punkt testowy dalej dostaje
+najgorszą stratę $B$, z wagą odpowiadającą temu pacjentowi:
+\begin{equation}\tag{26}
+  \lh(x)=\inf\Bigl\{\lambda:\
+  \frac{\sum_{i=1}^n w(X_i)L_i(\lambda)+w(x)B}{\sum_{i=1}^n w(X_i)+w(x)}\le\alpha\Bigr\}.
+\end{equation}
+
+\begin{slownie}
+$w(x)$ to waga, czyli ile razy częściej zdjęcie podobne do $x$ występuje
+w teście niż w kalibracji. Znak $\sum$ oznacza sumę. Gdy wszystkie wagi
+wynoszą 1, wzór sprowadza się do zwykłego wzoru (4).
+\end{slownie}
+
+Wagi zwykle nie są znane. Można je oszacować, trenując klasyfikator, który
+odróżnia zdjęcia z kalibracji od zdjęć z testu.
+
+Autorzy podają też wynik dla sytuacji, gdy nic się nie poprawia. Ryzyko może
+wtedy przekroczyć $\alpha$ najwyżej o $B$ razy suma odległości między
+rozkładem każdego zdjęcia kalibracyjnego a rozkładem zdjęcia testowego. Ta
+odległość nazywa się \emph{całkowitą zmiennością}, po angielsku total
+variation. Wynosi 0 dla identycznych rozkładów i 1 dla całkowicie
+różnych. Wniosek jest taki, że małe różnice między danymi psują
+gwarancję tylko trochę.
+
+\subsection{Kontrola kwantyla straty}
+
+Czasem średnia nie wystarcza. Ktoś chce gwarancji w rodzaju ,,na 90\%
+zdjęć model pomija najwyżej 20\% obiektów''. Taka liczba to
+\emph{kwantyl} straty.
+
+Sztuczka polega na nowej stracie. Dla każdego zdjęcia wynosi ona 1, gdy
+zwykła strata przekracza próg $0{,}2$, i 0 w przeciwnym razie. Średnia z niej
+to odsetek zdjęć, na których model pominął za dużo. Wystarczy zastosować
+zwykłe CRC do nowej straty z celem $0{,}1$.
+
+\subsection{Kilka ryzyk naraz}
+
+Czasem trzeba spełnić kilka warunków jednocześnie, np.~osobny limit
+pominięć dla każdej klasy. Rozwiązanie jest proste. Dla każdego warunku
+liczy się lambdę osobno i bierze się największą. Największa lambda to
+najostrożniejszy model, więc spełnia wszystkie warunki naraz.
+
+\subsection{Ataki na model}
+
+Ktoś może celowo lekko zmieniać zdjęcia, żeby model się mylił. Wtedy jako
+stratę zdjęcia bierze się jego stratę przy najgorszej dopuszczalnej zmianie.
+Taka strata dalej nie rośnie z lambdą, więc działa zwykłe CRC. W praktyce
+trzeba umieć znaleźć tę najgorszą zmianę dla każdego zdjęcia kalibracyjnego.
+
+Różnica wobec poprzedniego punktu jest subtelna. Tam każdy warunek
+osobno musiał być spełniony średnio. Tu dla każdego zdjęcia liczy się
+najgorszy przypadek, a dopiero potem średnia.
+
+\subsection{Straty liczone dla par zdjęć}
+
+W niektórych zadaniach strata zależy od dwóch zdjęć naraz. Przykładem jest
+ranking, gdzie liczy się, czy model dobrze ustawił parę w kolejności. Pomysł
+jest ten sam co w zwykłym CRC. Algorytm liczy średnią stratę po wszystkich
+parach. Pary złożone z dwóch zdjęć kalibracyjnych mają znaną stratę. Pary,
+w których jest choć jedno zdjęcie testowe, dostają najgorszą stratę $B$.
+Skomplikowany ułamek we wzorze (34) to po prostu odsetek tych drugich par.
+
+%=====================================================================
+\section{Wnioski}
+
+Artykuł uogólnia conformal prediction. Zamiast pytać, czy prawdziwa
+odpowiedź jest na liście, CRC kontroluje średnią dowolnej straty, która
+nie rośnie, gdy model jest ostrożniejszy. Algorytm to jeden wzór. Działa
+z każdym modelem i nie wymaga założeń o rozkładzie danych poza
+wymienialnością. Daje ryzyko najwyżej $\alpha$ i niewiele mniejsze od
+$\alpha$.
+
+%=====================================================================
+\section*{Ściąga na jedną stronę}
+\addcontentsline{toc}{section}{Ściąga na jedną stronę}
+
+\begin{enumerate}
+\item Każde zdjęcie kalibracyjne daje krzywą straty w funkcji lambdy.
+  Większa lambda to niższy próg, dłuższa lista i mniejsza strata.
+\item Algorytm liczy średnią strat z kalibracji, dolicza jedno wyimaginowane
+  zdjęcie testowe ze stratą $B$ i wybiera najmniejszą lambdę, przy której
+  taka średnia z $n+1$ zdjęć wynosi najwyżej $\alpha$.
+\item Twierdzenie 1. Średnia strata na nowym zdjęciu wynosi najwyżej
+  $\alpha$. Dowód porównuje algorytm z wyrocznią, która zna zdjęcie testowe.
+\item Twierdzenie 2. Średnia strata wynosi co najmniej
+  $\alpha-\frac{2B}{n+1}$, więc metoda nie jest przesadnie ostrożna.
+\item Gwarancja dotyczy średniej po wielu losowaniach zbioru
+  kalibracyjnego. W pojedynczym losowaniu ryzyko może przekroczyć $\alpha$.
+\item Gdy strata może rosnąć, gwarancja przestaje działać. Pomaga zastąpienie
+  krzywej straty krzywą leżącą nad nią.
+\item Rozszerzenia polegają na zdefiniowaniu nowej straty albo nowej średniej
+  i zastosowaniu tego samego pomysłu.
+\end{enumerate}
+
+\subsection*{Co z tego wynika dla naszego projektu}
+
+Nasza strata to FNR, czyli odsetek pominiętych etykiet. Spełnia ona
+wszystkie założenia Twierdzenia 1. Model trzeba trenować na innych danych
+niż kalibracja, inaczej wymienialność nie zachodzi.
+
+Przy $n=50$ metoda wymaga średniej straty na kalibracji najwyżej $0{,}082$
+zamiast $0{,}1$. Należy spodziewać się średniego ryzyka wyraźnie poniżej
+$\alpha$, dłuższych list i dużego rozrzutu między losowaniami. Przy $n=500$
+ryzyko powinno być bliskie $\alpha$.
+
+W raporcie warto pokazać histogram ryzyka po wszystkich losowaniach i odsetek
+losowań z ryzykiem powyżej $\alpha$. Stały próg $0{,}5$ nie daje żadnej
+gwarancji. Jego ryzyko zależy od tego, jak model rozkłada swoje wyniki.
+
+%=====================================================================
+\appendix
+\section{Drobne błędy w artykule}
+
+W wersji 4 artykułu jest kilka pomyłek, które mogą zmylić czytelnika. To
+nasze obserwacje, nie oficjalne poprawki autorów.
+
+\begin{enumerate}
+\item W rozdziale 3.2 jest napisane \emph{false positives}, a chodzi
+  o \emph{false negatives}, czyli pominięcia.
+\item We wzorze (20) w rozdziale 3.3 lista skraca się, gdy lambda rośnie.
+  To odwrotnie niż w reszcie artykułu. Sens zadania jest jasny, ale zapis
+  jest niespójny.
+\item W rozdziale 3.4 F1 nazwano średnią geometryczną. W rzeczywistości to
+  średnia harmoniczna. Lista we wzorze (22) też rośnie, gdy lambda maleje.
+\item W rozdziale 4.1 jest napisane \emph{non-decreasing}, a powinno być
+  \emph{non-increasing}.
+\item W dowodzie Stwierdzenia 7 w ostatnim wzorze zamiast $\lambda$ powinno
+  stać $\lh'_k$.
+\end{enumerate}
+
+\section{Algorytm w Pythonie}
+
+\begin{verbatim}
+import numpy as np
+
+def crc(L, lam_grid, alpha, B=1.0):
+    # L[i, j] = strata zdjęcia i przy lambdzie lam_grid[j]
+    # lam_grid jest rosnąca, ostatni element to lambda maksymalna
+    n = L.shape[0]
+    avg = (L.sum(axis=0) + B) / (n + 1)   # średnia z n+1 strat
+    ok = avg <= alpha
+    if ok.any():
+        return lam_grid[np.argmax(ok)]    # pierwsza lambda z ok
+    return lam_grid[-1]
+\end{verbatim}
+
+\end{document}
