@@ -1,0 +1,36 @@
+{
+  "config": {
+    "seed": 17,
+    "alpha": 0.1,
+    "b": 1.0,
+    "n_features": 20,
+    "n_classes": 5,
+    "n_labels": 2,
+    "n_train": 3000,
+    "n_pool": 5000,
+    "cal_sizes": [
+      50,
+      200,
+      500
+    ],
+    "baseline_threshold": 0.5,
+    "n_test": 4500
+  },
+  "n_draws": 10,
+  "anatomy_n": 50,
+  "anatomy_lambda_hat": 0.6675042212991191,
+  "mean_true_labels_per_object": 2.2316,
+  "baseline_true_labels_below_threshold": 0.22594810379241517,
+  "fit_seconds": 0.57,
+  "total_seconds": 4.82,
+  "environment": {
+    "python": "3.12.3",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "packages": {
+      "numpy": "2.5.5",
+      "scikit-learn": "1.9.1",
+      "matplotlib": "3.11.2"
+    },
+    "git_commit": "32d4ee7"
+  }
+}
