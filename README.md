@@ -38,6 +38,29 @@ W skrócie:
 |------|------|
 | `declaration.tex` / `declaration.pdf` | Deklaracja projektu: temat, opis zadania, harmonogram etapów |
 | `topic.pdf` | Opis tematu z platformy kursu |
+| `notes/streszczenie-crc.tex` | Streszczenie publikacji (Etap 1) |
+| `experiments/pilot.py` | Przebieg próbny z Etapu 1 (zachowany bez zmian) |
+| `src/crc/` | Pakiet: generator danych, klasyfikator, kalibracja CRC, protokół |
+| `tests/` | Testy `pytest` |
+| `experiments/run_stage2.py` | Wyniki i wykresy Etapu 2 |
+| `results/stage2/` | Zapisane wyniki Etapu 2 (CSV, JSON, wykresy PDF/SVG/PNG) |
+| `etap2/` | Notatka z postępów i Załącznik 2A dla Etapu 2 |
+| `slides/etap2-skrypt.md` | Scenariusz slajdów Etapu 2 |
+
+## Uruchomienie kodu
+
+Potrzebny jest [uv](https://docs.astral.sh/uv/). Wersje zależności są
+przypięte w `uv.lock`.
+
+```bash
+uv sync                                   # środowisko .venv
+uv run pytest                             # testy
+uv run python experiments/run_stage2.py   # wyniki Etapu 2 -> results/stage2/
+```
+
+Skrypt jest deterministyczny: losowanie numer *r* używa ziarna `[17, r]`,
+więc ponowne uruchomienie daje te same pliki (poza polem `git_commit`
+i czasami w `run.json`).
 
 ## Kompilacja dokumentów
 
@@ -48,6 +71,7 @@ Potrzebny jest TeX Live z pakietami `latexrecommended`, `latexextra`,
 sudo pacman -S --needed texlive-basic texlive-latex texlive-latexrecommended \
   texlive-latexextra texlive-fontsrecommended texlive-langpolish texlive-binextra
 latexmk -pdf declaration.tex
+cd etap2 && latexmk -pdf notatka-postepy.tex
 ```
 
 ## Autorzy
