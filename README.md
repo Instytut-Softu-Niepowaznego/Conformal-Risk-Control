@@ -44,8 +44,6 @@ W skrócie:
 | `tests/` | Testy `pytest` |
 | `experiments/run_stage2.py` | Wyniki i wykresy Etapu 2 |
 | `results/stage2/` | Zapisane wyniki Etapu 2 (CSV, JSON, wykresy PDF/SVG/PNG) |
-| `etap2/` | Notatka z postępów i Załącznik 2A dla Etapu 2 |
-| `slides/etap2-skrypt.md` | Scenariusz slajdów Etapu 2 |
 
 ## Uruchomienie kodu
 
@@ -71,7 +69,6 @@ Potrzebny jest TeX Live z pakietami `latexrecommended`, `latexextra`,
 sudo pacman -S --needed texlive-basic texlive-latex texlive-latexrecommended \
   texlive-latexextra texlive-fontsrecommended texlive-langpolish texlive-binextra
 latexmk -pdf declaration.tex
-cd etap2 && latexmk -pdf notatka-postepy.tex
 ```
 
 ## Autorzy
